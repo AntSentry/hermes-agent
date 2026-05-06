@@ -199,15 +199,30 @@ class MemoryProvider(ABC):
         Default is no-op for backward compatibility.
         """
 
-    def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
+    def on_pre_compress(self, messages: List[Dict[str, Any]], **kwargs) -> str:
         """Called before context compression discards old messages.
 
         Use to extract insights from messages about to be compressed.
         messages is the list that will be summarized/discarded.
 
+        ``kwargs`` may include ``session_id``, ``model``, ``approx_tokens``,
+        ``focus_topic``, ``platform``, and ``reason=\"compression\"``. Providers
+        must treat this hook as best-effort and redact secrets, raw logs, raw
+        transcripts, wallet material, and API keys before writing external
+        memory.
+
         Return text to include in the compression summary prompt so the
         compressor preserves provider-extracted insights. Return empty
         string for no contribution (backwards-compatible default).
+        """
+        return ""
+
+    def on_post_compress(self, compressed_messages: List[Dict[str, Any]], **kwargs) -> str:
+        """Called after context compression produced compacted messages.
+
+        Use this to recover just-saved external continuity packets and return
+        concise context to inject into the compressed conversation. Return empty
+        string for no contribution. Must be best-effort and must not raise.
         """
         return ""
 

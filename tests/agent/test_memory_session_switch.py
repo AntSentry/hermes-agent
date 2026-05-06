@@ -24,6 +24,10 @@ class _RecordingProvider(MemoryProvider):
         self.sync_calls: list[dict] = []
         self.queue_calls: list[dict] = []
         self.initialize_calls: list[dict] = []
+        self.pre_compress_calls: list[dict] = []
+        self.post_compress_calls: list[dict] = []
+        self.pre_compress_result = ""
+        self.post_compress_result = ""
 
     @property
     def name(self) -> str:
@@ -62,6 +66,14 @@ class _RecordingProvider(MemoryProvider):
                 "extra": kwargs,
             }
         )
+
+    def on_pre_compress(self, messages, **kwargs):
+        self.pre_compress_calls.append({"messages": messages, "extra": kwargs})
+        return self.pre_compress_result
+
+    def on_post_compress(self, compressed_messages, **kwargs):
+        self.post_compress_calls.append({"messages": compressed_messages, "extra": kwargs})
+        return self.post_compress_result
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +174,73 @@ def test_manager_reset_flag_preserved():
     mm.on_session_switch("new-sid", reset=True, reason="new_session")
     assert p.switch_calls[0]["reset"] is True
     assert p.switch_calls[0]["extra"] == {"reason": "new_session"}
+
+
+def test_manager_fans_out_on_pre_compress_and_returns_combined_text():
+    """Pre-compression hooks receive lineage metadata and combine context."""
+    mm = MemoryManager()
+    p1 = _RecordingProvider(name="builtin")
+    p2 = _RecordingProvider(name="mempalace")
+    p1.pre_compress_result = "builtin detail"
+    p2.pre_compress_result = "mempalace detail"
+    mm.add_provider(p1)
+    mm.add_provider(p2)
+
+    messages = [{"role": "user", "content": "important detail"}]
+    result = mm.on_pre_compress(messages, session_id="old", reason="compression")
+
+    assert result == "builtin detail\n\nmempalace detail"
+    assert p1.pre_compress_calls[0]["extra"] == {"session_id": "old", "reason": "compression"}
+    assert p2.pre_compress_calls[0]["extra"] == {"session_id": "old", "reason": "compression"}
+
+
+def test_manager_allows_mempalace_hook_sidecar_with_primary_external_provider():
+    """MemPalace compaction continuity can run beside the selected provider."""
+    mm = MemoryManager()
+    primary = _RecordingProvider(name="honcho")
+    sidecar = _RecordingProvider(name="mempalace")
+
+    mm.add_provider(primary)
+    mm.add_provider(sidecar)
+
+    assert [p.name for p in mm.providers] == ["honcho", "mempalace"]
+
+
+def test_manager_still_rejects_second_model_facing_external_provider():
+    """Sidecar exception must not reopen general multi-provider tool bloat."""
+
+    class _ToolProvider(_RecordingProvider):
+        def get_tool_schemas(self):
+            return [{"name": f"{self.name}_tool"}]
+
+    mm = MemoryManager()
+    first = _ToolProvider(name="honcho")
+    second = _ToolProvider(name="mem0")
+
+    mm.add_provider(first)
+    mm.add_provider(second)
+
+    assert [p.name for p in mm.providers] == ["honcho"]
+
+
+def test_manager_fans_out_on_post_compress_and_returns_combined_text():
+    """Post-compression hooks can recover and inject continuity context."""
+    mm = MemoryManager()
+    p = _RecordingProvider(name="mempalace")
+    p.post_compress_result = "recovered mempalace detail"
+    mm.add_provider(p)
+
+    compressed = [{"role": "user", "content": "summary"}]
+    result = mm.on_post_compress(
+        compressed,
+        session_id="new",
+        parent_session_id="old",
+        reason="compression",
+    )
+
+    assert result == "recovered mempalace detail"
+    assert p.post_compress_calls[0]["extra"]["session_id"] == "new"
+    assert p.post_compress_calls[0]["extra"]["parent_session_id"] == "old"
 
 
 # ---------------------------------------------------------------------------

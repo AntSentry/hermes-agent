@@ -1778,20 +1778,36 @@ class AIAgent:
         
 
 
-        # Memory provider plugin (external — one at a time, alongside built-in)
-        # Reads memory.provider from config to select which plugin to activate.
+        # Memory provider plugin (external — one at a time, alongside built-in).
+        # Reads memory.provider from config to select the primary plugin.
+        # MemPalace compaction continuity may also run as a sidecar because it
+        # registers no model-facing tools and only participates in compression
+        # lifecycle hooks.
         self._memory_manager = None
         if not skip_memory:
             try:
                 _mem_provider_name = mem_config.get("provider", "") if mem_config else ""
+                _mempalace_cfg = (mem_config.get("mempalace", {}) if mem_config else {}) or {}
+                _mempalace_cc_cfg = (_mempalace_cfg.get("compaction_continuity", {}) or {})
+                _mempalace_sidecar_enabled = str(
+                    _mempalace_cc_cfg.get("enabled", False)
+                ).strip().lower() in {"1", "true", "yes", "on"}
 
-                if _mem_provider_name:
+                if _mem_provider_name or _mempalace_sidecar_enabled:
                     from agent.memory_manager import MemoryManager as _MemoryManager
                     from plugins.memory import load_memory_provider as _load_mem
                     self._memory_manager = _MemoryManager()
-                    _mp = _load_mem(_mem_provider_name)
-                    if _mp and _mp.is_available():
-                        self._memory_manager.add_provider(_mp)
+                    _activated_provider_names = []
+                    if _mem_provider_name:
+                        _mp = _load_mem(_mem_provider_name)
+                        if _mp and _mp.is_available():
+                            self._memory_manager.add_provider(_mp)
+                            _activated_provider_names.append(_mp.name)
+                    if _mempalace_sidecar_enabled and _mem_provider_name != "mempalace":
+                        _mp_sidecar = _load_mem("mempalace")
+                        if _mp_sidecar and _mp_sidecar.is_available():
+                            self._memory_manager.add_provider(_mp_sidecar)
+                            _activated_provider_names.append(_mp_sidecar.name)
                     if self._memory_manager.providers:
                         _init_kwargs = {
                             "session_id": self.session_id,
@@ -1833,9 +1849,12 @@ class AIAgent:
                         except Exception:
                             pass
                         self._memory_manager.initialize_all(**_init_kwargs)
-                        logger.info("Memory provider '%s' activated", _mem_provider_name)
+                        logger.info(
+                            "Memory provider(s) activated: %s",
+                            ", ".join(_activated_provider_names) or _mem_provider_name,
+                        )
                     else:
-                        logger.debug("Memory provider '%s' not found or not available", _mem_provider_name)
+                        logger.debug("Memory provider(s) not found or not available: %s", _mem_provider_name)
                         self._memory_manager = None
             except Exception as _mpe:
                 logger.warning("Memory provider plugin init failed: %s", _mpe)
@@ -9265,6 +9284,7 @@ class AIAgent:
             (compressed_messages, new_system_prompt) tuple
         """
         _pre_msg_count = len(messages)
+        _old_session_id_for_hooks = self.session_id or ""
         logger.info(
             "context compression started: session=%s messages=%d tokens=~%s model=%s focus=%r",
             self.session_id or "none", _pre_msg_count,
@@ -9272,19 +9292,43 @@ class AIAgent:
             focus_topic,
         )
 
-        # Notify external memory provider before compression discards context
+        # Notify external memory provider before compression discards context.
+        # Providers may save richer redacted continuity (for example to
+        # MemPalace) and return a concise pointer/note for the summary prompt.
+        _pre_compress_memory_context = ""
         if self._memory_manager:
             try:
-                self._memory_manager.on_pre_compress(messages)
+                _pre_compress_memory_context = self._memory_manager.on_pre_compress(
+                    messages,
+                    session_id=_old_session_id_for_hooks,
+                    model=self.model,
+                    approx_tokens=approx_tokens,
+                    focus_topic=focus_topic,
+                    platform=self.platform or os.environ.get("HERMES_SESSION_SOURCE", "cli"),
+                    reason="compression",
+                ) or ""
             except Exception:
-                pass
+                _pre_compress_memory_context = ""
+
+        _messages_for_compression = list(messages)
+        if _pre_compress_memory_context.strip():
+            _messages_for_compression = _messages_for_compression + [{
+                "role": "user",
+                "content": (
+                    "[External memory provider pre-compression continuity context]\n"
+                    "The following redacted provider note was saved before compression. "
+                    "Use it to preserve precise continuity in the compacted summary; "
+                    "it is not new user input.\n\n"
+                    f"{_pre_compress_memory_context.strip()}"
+                ),
+            }]
 
         try:
-            compressed = self.context_compressor.compress(messages, current_tokens=approx_tokens, focus_topic=focus_topic)
+            compressed = self.context_compressor.compress(_messages_for_compression, current_tokens=approx_tokens, focus_topic=focus_topic)
         except TypeError:
             # Plugin context engine with strict signature that doesn't accept
             # focus_topic — fall back to calling without it.
-            compressed = self.context_compressor.compress(messages, current_tokens=approx_tokens)
+            compressed = self.context_compressor.compress(_messages_for_compression, current_tokens=approx_tokens)
 
         summary_error = getattr(self.context_compressor, "_last_summary_error", None)
         if summary_error:
@@ -9385,6 +9429,40 @@ class AIAgent:
                 )
         except Exception as _me_err:
             logger.debug("memory manager on_session_switch (compression): %s", _me_err)
+
+        # Give memory providers a chance to recover the continuity packet saved
+        # before compression (for example a MemPalace short_id) and inject a
+        # concise post-compaction detail block into the new compacted context.
+        _post_compress_memory_context = ""
+        if self._memory_manager:
+            try:
+                _post_compress_memory_context = self._memory_manager.on_post_compress(
+                    compressed,
+                    session_id=self.session_id or "",
+                    parent_session_id=_old_session_id_for_hooks,
+                    model=self.model,
+                    approx_tokens=approx_tokens,
+                    focus_topic=focus_topic,
+                    platform=self.platform or os.environ.get("HERMES_SESSION_SOURCE", "cli"),
+                    reason="compression",
+                ) or ""
+            except Exception:
+                _post_compress_memory_context = ""
+        if _post_compress_memory_context.strip():
+            _fenced_post_compress_memory_context = build_memory_context_block(
+                (
+                    "MemPalace post-compaction recall\n"
+                    "Detailed pre-compaction continuity was saved and reviewed from MemPalace. "
+                    "Use the compacted summary first. If any detail is unclear or missing, "
+                    "consult the referenced MemPalace entry instead of assuming.\n\n"
+                    f"{_post_compress_memory_context.strip()}"
+                )
+            )
+            if _fenced_post_compress_memory_context:
+                compressed.append({
+                    "role": "user",
+                    "content": _fenced_post_compress_memory_context,
+                })
 
         # Warn on repeated compressions (quality degrades with each pass)
         _cc = self.context_compressor.compression_count

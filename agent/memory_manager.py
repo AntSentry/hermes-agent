@@ -188,10 +188,12 @@ def build_memory_context_block(raw_context: str) -> str:
 
 
 class MemoryManager:
-    """Orchestrates the built-in provider plus at most one external provider.
+    """Orchestrates the built-in provider plus external memory providers.
 
-    The builtin provider is always first. Only one non-builtin (external)
-    provider is allowed.  Failures in one provider never block the other.
+    The builtin provider is always first. Only one model-facing non-builtin
+    external provider is allowed, but hook-only sidecars (currently MemPalace
+    compaction continuity) may be registered alongside it because they add no
+    model-facing tools. Failures in one provider never block the other.
     """
 
     def __init__(self) -> None:
@@ -204,22 +206,25 @@ class MemoryManager:
     def add_provider(self, provider: MemoryProvider) -> None:
         """Register a memory provider.
 
-        Built-in provider (name ``"builtin"``) is always accepted.
-        Only **one** external (non-builtin) provider is allowed — a second
-        attempt is rejected with a warning.
+        Built-in provider (name ``"builtin"``) is always accepted. Only one
+        model-facing external provider is allowed. Hook-only sidecars that do
+        not expose model-facing tools may be registered alongside it for
+        lifecycle integrations such as MemPalace compaction continuity.
         """
         is_builtin = provider.name == "builtin"
+        schemas = provider.get_tool_schemas()
+        is_hook_sidecar = (not is_builtin) and provider.name == "mempalace" and not schemas
 
-        if not is_builtin:
+        if not is_builtin and not is_hook_sidecar:
             if self._has_external:
                 existing = next(
                     (p.name for p in self._providers if p.name != "builtin"), "unknown"
                 )
                 logger.warning(
                     "Rejected memory provider '%s' — external provider '%s' is "
-                    "already registered. Only one external memory provider is "
-                    "allowed at a time. Configure which one via memory.provider "
-                    "in config.yaml.",
+                    "already registered. Only one model-facing external memory "
+                    "provider is allowed at a time. Configure which one via "
+                    "memory.provider in config.yaml.",
                     provider.name, existing,
                 )
                 return
@@ -228,7 +233,7 @@ class MemoryManager:
         self._providers.append(provider)
 
         # Index tool names → provider for routing
-        for schema in provider.get_tool_schemas():
+        for schema in schemas:
             tool_name = schema.get("name", "")
             if tool_name and tool_name not in self._tool_to_provider:
                 self._tool_to_provider[tool_name] = provider
@@ -244,7 +249,7 @@ class MemoryManager:
         logger.info(
             "Memory provider '%s' registered (%d tools)",
             provider.name,
-            len(provider.get_tool_schemas()),
+            len(schemas),
         )
 
     @property
@@ -435,7 +440,7 @@ class MemoryManager:
                     provider.name, e,
                 )
 
-    def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
+    def on_pre_compress(self, messages: List[Dict[str, Any]], **kwargs) -> str:
         """Notify all providers before context compression.
 
         Returns combined text from providers to include in the compression
@@ -444,12 +449,31 @@ class MemoryManager:
         parts = []
         for provider in self._providers:
             try:
-                result = provider.on_pre_compress(messages)
+                result = provider.on_pre_compress(messages, **kwargs)
                 if result and result.strip():
                     parts.append(result)
             except Exception as e:
                 logger.debug(
                     "Memory provider '%s' on_pre_compress failed: %s",
+                    provider.name, e,
+                )
+        return "\n\n".join(parts)
+
+    def on_post_compress(self, compressed_messages: List[Dict[str, Any]], **kwargs) -> str:
+        """Notify all providers after context compression.
+
+        Returns combined text from providers to inject into the compressed
+        context. Empty string if no provider contributes.
+        """
+        parts = []
+        for provider in self._providers:
+            try:
+                result = provider.on_post_compress(compressed_messages, **kwargs)
+                if result and result.strip():
+                    parts.append(result)
+            except Exception as e:
+                logger.debug(
+                    "Memory provider '%s' on_post_compress failed: %s",
                     provider.name, e,
                 )
         return "\n\n".join(parts)

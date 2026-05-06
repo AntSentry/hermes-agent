@@ -1,12 +1,12 @@
 ---
 sidebar_position: 4
 title: "Memory Providers"
-description: "External memory provider plugins — Honcho, OpenViking, Mem0, Hindsight, Holographic, RetainDB, ByteRover, Supermemory"
+description: "External memory provider plugins — Honcho, OpenViking, Mem0, Hindsight, Holographic, RetainDB, ByteRover, Supermemory, MemPalace"
 ---
 
 # Memory Providers
 
-Hermes Agent ships with 8 external memory provider plugins that give the agent persistent, cross-session knowledge beyond the built-in MEMORY.md and USER.md. Only **one** external provider can be active at a time — the built-in memory is always active alongside it.
+Hermes Agent ships with external memory provider plugins that give the agent persistent, cross-session knowledge beyond the built-in MEMORY.md and USER.md. Only **one** external provider can be active at a time — the built-in memory is always active alongside it.
 
 ## Quick Start
 
@@ -22,7 +22,7 @@ Or set manually in `~/.hermes/config.yaml`:
 
 ```yaml
 memory:
-  provider: openviking   # or honcho, mem0, hindsight, holographic, retaindb, byterover, supermemory
+  provider: openviking   # or honcho, mem0, hindsight, holographic, retaindb, byterover, supermemory, mempalace
 ```
 
 ## How It Works
@@ -39,6 +39,47 @@ When a memory provider is active, Hermes automatically:
 The built-in memory (MEMORY.md / USER.md) continues to work exactly as before. The external provider is additive.
 
 ## Available Providers
+
+### MemPalace
+
+MCP-backed compaction continuity for long Hermes sessions. When explicitly enabled, Hermes saves a **redacted, bounded continuity packet** to MemPalace immediately before context compression, then recovers the just-saved entry after compression and injects a concise recall block into the compacted session. This lets the model use both the compacted summary and a recoverable detailed packet when the summary is ambiguous.
+
+| | |
+|---|---|
+| **Best for** | Long-running sessions where compression may remove important implementation details |
+| **Requires** | A configured MemPalace MCP server exposing `mcp_mempalace_save` and `mcp_mempalace_recover` |
+| **Data storage** | MemPalace backend configured by the MCP server |
+| **Cost** | Depends on MemPalace backend and provider configuration |
+
+**Safety contract:** MemPalace compaction continuity saves structured continuity packets, not raw transcripts. Hermes redacts common API keys, bearer tokens, wallet/private-key material, and secret-like query parameters before external save/recovery. Compression proceeds even if MemPalace is unavailable.
+
+**Config:**
+
+```yaml
+mcp_servers:
+  mempalace:
+    command: /path/to/mempalace-mcp
+    args: []
+
+memory:
+  provider: mempalace
+  mempalace:
+    compaction_continuity:
+      enabled: true
+      save_tool: mcp_mempalace_save
+      recover_tool: mcp_mempalace_recover
+      tool_aliases: true
+      tool_timeout_seconds: 8.0
+      max_packet_chars: 18000
+      max_recovered_chars: 8000
+      max_injected_chars: 3000
+      index_file: mempalace_compaction_index.jsonl
+      redact: true
+```
+
+MemPalace compaction continuity can run as a sidecar alongside another external memory provider when `memory.mempalace.compaction_continuity.enabled: true`; selecting `memory.provider: mempalace` makes it the only external provider plus this lifecycle hook.
+
+**Model behavior after compaction:** Use the compacted summary first. If a detail is missing or unclear, recover/consult the referenced MemPalace short id instead of assuming, then verify against current files/tools. Never save secrets, wallet keys, API keys, raw logs, or raw transcripts.
 
 ### Honcho
 

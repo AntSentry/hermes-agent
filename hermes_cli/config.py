@@ -926,9 +926,23 @@ DEFAULT_CONFIG = {
         "user_char_limit": 1375,     # ~500 tokens at 2.75 chars/token
         # External memory provider plugin (empty = built-in only).
         # Set to a provider name to activate: "openviking", "mem0",
-        # "hindsight", "holographic", "retaindb", "byterover".
+        # "hindsight", "holographic", "retaindb", "byterover", "mempalace".
         # Only ONE external provider is allowed at a time.
         "provider": "",
+        "mempalace": {
+            "compaction_continuity": {
+                "enabled": False,  # save/recover redacted continuity packets around context compression
+                "save_tool": "mcp_mempalace_save",
+                "recover_tool": "mcp_mempalace_recover",
+                "tool_aliases": True,
+                "tool_timeout_seconds": 8.0,
+                "max_packet_chars": 18000,
+                "max_recovered_chars": 8000,
+                "max_injected_chars": 3000,
+                "index_file": "mempalace_compaction_index.jsonl",
+                "redact": True,
+            },
+        },
     },
 
     # Subagent delegation — override the provider:model used by delegate_task
