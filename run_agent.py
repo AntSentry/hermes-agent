@@ -134,7 +134,7 @@ from agent.error_classifier import classify_api_error, FailoverReason
 from agent.prompt_builder import (
     DEFAULT_AGENT_IDENTITY, PLATFORM_HINTS,
     MEMORY_GUIDANCE, SESSION_SEARCH_GUIDANCE, SKILLS_GUIDANCE,
-    MEMPALACE_ACTIVE_GUIDANCE,
+    build_mempalace_active_guidance,
     HERMES_AGENT_HELP_GUIDANCE,
     KANBAN_GUIDANCE,
     build_nous_subscription_prompt,
@@ -4974,8 +4974,17 @@ class AIAgent:
             tool_guidance.append(MEMORY_GUIDANCE)
         if "session_search" in self.valid_tool_names:
             tool_guidance.append(SESSION_SEARCH_GUIDANCE)
-        if any(name.startswith("mcp_mempalace_") for name in self.valid_tool_names) or _has_configured_mempalace_mcp_server():
-            tool_guidance.append(MEMPALACE_ACTIVE_GUIDANCE)
+        mempalace_recover_available = "mcp_mempalace_recover" in self.valid_tool_names
+        mempalace_save_available = "mcp_mempalace_save" in self.valid_tool_names
+        mempalace_tools_available = mempalace_recover_available and mempalace_save_available
+        mempalace_configured = _has_configured_mempalace_mcp_server()
+        if mempalace_tools_available or mempalace_configured:
+            tool_guidance.append(
+                build_mempalace_active_guidance(
+                    configured=mempalace_configured,
+                    tools_available=mempalace_tools_available,
+                )
+            )
         if "skill_manage" in self.valid_tool_names:
             tool_guidance.append(SKILLS_GUIDANCE)
         # Kanban worker/orchestrator lifecycle — only present when the

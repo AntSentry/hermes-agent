@@ -26,6 +26,7 @@ from agent.prompt_builder import (
     OPENAI_MODEL_EXECUTION_GUIDANCE,
     MEMORY_GUIDANCE,
     MEMPALACE_ACTIVE_GUIDANCE,
+    build_mempalace_active_guidance,
     SESSION_SEARCH_GUIDANCE,
     PLATFORM_HINTS,
     WSL_ENVIRONMENT_HINT,
@@ -51,10 +52,24 @@ class TestGuidanceConstants:
         assert "recent turns of the current session" not in SESSION_SEARCH_GUIDANCE
 
     def test_mempalace_guidance_requires_active_scoped_participation(self):
+        assert "PAI MEMORY LIFECYCLE" in MEMPALACE_ACTIVE_GUIDANCE
         assert "actively consider MemPalace" in MEMPALACE_ACTIVE_GUIDANCE
-        assert "mcp_mempalace_recover" in MEMPALACE_ACTIVE_GUIDANCE
-        assert "Save at most one concise" in MEMPALACE_ACTIVE_GUIDANCE
-        assert "Do NOT save secrets" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "OBSERVE: inspect built-in memory/profile/context" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "VERIFY: verify recovered claims" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "LEARN: save at most one concise redacted MemPalace memory" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "NEVER save secrets" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "raw transcripts" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "wallet seeds/private keys" in MEMPALACE_ACTIVE_GUIDANCE
+
+    def test_mempalace_guidance_reports_tool_availability(self):
+        with_tools = build_mempalace_active_guidance(configured=True, tools_available=True)
+        without_tools = build_mempalace_active_guidance(configured=True, tools_available=False)
+
+        assert "MemPalace configured: yes" in with_tools
+        assert "MemPalace tools available: yes" in with_tools
+        assert "mcp_mempalace_recover / mcp_mempalace_save" in with_tools
+        assert "MemPalace tools available: no" in without_tools
+        assert "record a MemPalace availability gap" in without_tools
 
 
 # =========================================================================

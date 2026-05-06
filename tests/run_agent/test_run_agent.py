@@ -113,10 +113,13 @@ def test_system_prompt_includes_mempalace_guidance_when_mcp_tools_available():
             skip_memory=True,
         )
     prompt = a._build_system_prompt()
-    assert "actively consider MemPalace" in prompt
+    assert "PAI MEMORY LIFECYCLE" in prompt
+    assert "OBSERVE: inspect built-in memory/profile/context" in prompt
     assert "mcp_mempalace_recover" in prompt
-    assert "Save at most one concise" in prompt
-    assert "Do NOT save secrets" in prompt
+    assert "MemPalace tools available: yes" in prompt
+    assert "VERIFY: verify recovered claims" in prompt
+    assert "LEARN: save at most one concise redacted MemPalace memory" in prompt
+    assert "NEVER save secrets" in prompt
 
 
 def test_system_prompt_includes_mempalace_guidance_when_server_is_configured():
@@ -135,8 +138,32 @@ def test_system_prompt_includes_mempalace_guidance_when_server_is_configured():
             skip_memory=True,
         )
         prompt = a._build_system_prompt()
-    assert "actively consider MemPalace" in prompt
+    assert "PAI MEMORY LIFECYCLE" in prompt
+    assert "MemPalace configured: yes" in prompt
+    assert "MemPalace tools available: no" in prompt
+    assert "record a MemPalace availability gap" in prompt
     assert "Do not broadly scrape memories" in prompt
+
+
+def test_system_prompt_reports_unavailable_when_mempalace_toolset_is_partial():
+    """Recover/save must both exist before the prompt tells agents tools are callable."""
+    with (
+        patch("run_agent.get_tool_definitions", return_value=_make_tool_defs("web_search", "mcp_mempalace_recover")),
+        patch("run_agent.check_toolset_requirements", return_value={}),
+        patch("run_agent.read_raw_config", return_value={"mcp_servers": {"mempalace": {"command": "/Users/a1234/.hermes/bin/mempalace-mcp", "args": []}}}),
+        patch("run_agent.OpenAI"),
+    ):
+        a = AIAgent(
+            api_key="x",
+            base_url="https://openrouter.ai/api/v1",
+            quiet_mode=True,
+            skip_context_files=True,
+            skip_memory=True,
+        )
+        prompt = a._build_system_prompt()
+    assert "MemPalace configured: yes" in prompt
+    assert "MemPalace tools available: no" in prompt
+    assert "record a MemPalace availability gap" in prompt
 
 
 def test_aiagent_reuses_existing_errors_log_handler():
