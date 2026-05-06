@@ -134,6 +134,7 @@ from agent.error_classifier import classify_api_error, FailoverReason
 from agent.prompt_builder import (
     DEFAULT_AGENT_IDENTITY, PLATFORM_HINTS,
     MEMORY_GUIDANCE, SESSION_SEARCH_GUIDANCE, SKILLS_GUIDANCE,
+    MEMPALACE_ACTIVE_GUIDANCE,
     HERMES_AGENT_HELP_GUIDANCE,
     KANBAN_GUIDANCE,
     build_nous_subscription_prompt,
@@ -175,7 +176,7 @@ from agent.trajectory import (
     save_trajectory as _save_trajectory_to_file,
 )
 from utils import atomic_json_write, base_url_host_matches, base_url_hostname, env_var_enabled, normalize_proxy_url
-from hermes_cli.config import cfg_get
+from hermes_cli.config import cfg_get, read_raw_config
 
 
 
@@ -267,6 +268,33 @@ def _install_safe_stdio() -> None:
         stream = getattr(sys, stream_name, None)
         if stream is not None and not isinstance(stream, _SafeWriter):
             setattr(sys, stream_name, _SafeWriter(stream))
+
+
+def _has_configured_mempalace_mcp_server() -> bool:
+    """Return True when config.yaml declares a MemPalace MCP server.
+
+    MCP discovery can be unavailable in tests, restricted toolsets, cron setup,
+    or a just-started agent before server tools are listed. Use the redacted raw
+    config as a cheap signal so every Hermes-controlled agent still receives the
+    scoped MemPalace participation contract when the shared memory server is
+    configured globally.
+    """
+    try:
+        servers = (read_raw_config() or {}).get("mcp_servers") or {}
+    except Exception:
+        return False
+    if not isinstance(servers, dict):
+        return False
+    for name, server_cfg in servers.items():
+        if not isinstance(server_cfg, dict):
+            server_cfg = {}
+        command = str(server_cfg.get("command") or "")
+        url = str(server_cfg.get("url") or "")
+        args = " ".join(str(arg) for arg in server_cfg.get("args") or [])
+        haystack = f"{name} {command} {url} {args}".lower()
+        if "mempalace" in haystack or "memory-palace" in haystack:
+            return True
+    return False
 
 
 class IterationBudget:
@@ -4946,6 +4974,8 @@ class AIAgent:
             tool_guidance.append(MEMORY_GUIDANCE)
         if "session_search" in self.valid_tool_names:
             tool_guidance.append(SESSION_SEARCH_GUIDANCE)
+        if any(name.startswith("mcp_mempalace_") for name in self.valid_tool_names) or _has_configured_mempalace_mcp_server():
+            tool_guidance.append(MEMPALACE_ACTIVE_GUIDANCE)
         if "skill_manage" in self.valid_tool_names:
             tool_guidance.append(SKILLS_GUIDANCE)
         # Kanban worker/orchestrator lifecycle — only present when the

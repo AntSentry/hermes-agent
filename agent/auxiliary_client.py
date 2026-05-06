@@ -1759,13 +1759,20 @@ def _is_connection_error(exc: Exception) -> bool:
         return True
     # urllib3 / httpx / httpcore connection errors
     err_type = type(exc).__name__
-    if any(kw in err_type for kw in ("Connection", "Timeout", "DNS", "SSL")):
+    if any(kw in err_type for kw in ("Connection", "Timeout", "DNS", "SSL", "Protocol")):
         return True
     err_lower = str(exc).lower()
     if any(kw in err_lower for kw in (
         "connection refused", "name or service not known",
         "no route to host", "network is unreachable",
         "timed out", "connection reset",
+        # httpx/httpcore surface mid-stream disconnects this way; without
+        # treating them as transient connection errors, preflight compression
+        # drops the summary and inserts a fallback marker after Codex/Responses
+        # streams close early.
+        "peer closed connection", "incomplete chunked read",
+        "server disconnected without sending a response",
+        "remoteprotocolerror",
     )):
         return True
     return False

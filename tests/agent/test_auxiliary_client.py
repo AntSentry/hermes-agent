@@ -977,6 +977,35 @@ class TestCallLlmPaymentFallback:
         # Fallback client should have been used
         assert fallback_client.chat.completions.create.called
 
+    def test_incomplete_chunked_read_triggers_auto_fallback(self, monkeypatch):
+        """Codex/Responses stream disconnects during compression should try another auto provider."""
+        monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+
+        primary_client = MagicMock()
+        primary_client.chat.completions.create.side_effect = Exception(
+            "peer closed connection without sending complete message body (incomplete chunked read)"
+        )
+
+        fallback_client = MagicMock()
+        fallback_response = MagicMock(choices=[
+            MagicMock(message=MagicMock(content="fallback summary"))
+        ])
+        fallback_client.chat.completions.create.return_value = fallback_response
+
+        with patch("agent.auxiliary_client._get_cached_client",
+                    return_value=(primary_client, "gpt-5.5")), \
+             patch("agent.auxiliary_client._resolve_task_provider_model",
+                    return_value=("auto", "gpt-5.5", None, None, None)), \
+             patch("agent.auxiliary_client._try_payment_fallback",
+                    return_value=(fallback_client, "fallback-model", "openrouter")):
+            result = call_llm(
+                task="compression",
+                messages=[{"role": "user", "content": "summarize"}],
+            )
+
+        assert result is fallback_response
+        assert fallback_client.chat.completions.create.called
+
 # ---------------------------------------------------------------------------
 # Gate: _resolve_api_key_provider must skip anthropic when not configured
 # ---------------------------------------------------------------------------
@@ -1050,6 +1079,20 @@ class TestIsConnectionError:
     def test_dns_failure(self):
         from agent.auxiliary_client import _is_connection_error
         err = Exception("Name or service not known")
+        assert _is_connection_error(err) is True
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "peer closed connection without sending complete message body (incomplete chunked read)",
+            "RemoteProtocolError: peer closed connection without sending complete message body",
+            "incomplete chunked read",
+            "server disconnected without sending a response",
+        ],
+    )
+    def test_incomplete_chunked_read_is_connection_error(self, message):
+        from agent.auxiliary_client import _is_connection_error
+        err = Exception(message)
         assert _is_connection_error(err) is True
 
     def test_normal_api_error_not_connection(self):

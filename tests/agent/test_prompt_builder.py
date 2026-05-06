@@ -25,6 +25,7 @@ from agent.prompt_builder import (
     TOOL_USE_ENFORCEMENT_MODELS,
     OPENAI_MODEL_EXECUTION_GUIDANCE,
     MEMORY_GUIDANCE,
+    MEMPALACE_ACTIVE_GUIDANCE,
     SESSION_SEARCH_GUIDANCE,
     PLATFORM_HINTS,
     WSL_ENVIRONMENT_HINT,
@@ -48,6 +49,12 @@ class TestGuidanceConstants:
     def test_session_search_guidance_is_simple_cross_session_recall(self):
         assert "relevant cross-session context exists" in SESSION_SEARCH_GUIDANCE
         assert "recent turns of the current session" not in SESSION_SEARCH_GUIDANCE
+
+    def test_mempalace_guidance_requires_active_scoped_participation(self):
+        assert "actively consider MemPalace" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "mcp_mempalace_recover" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "Save at most one concise" in MEMPALACE_ACTIVE_GUIDANCE
+        assert "Do NOT save secrets" in MEMPALACE_ACTIVE_GUIDANCE
 
 
 # =========================================================================

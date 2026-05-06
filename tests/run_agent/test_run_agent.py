@@ -95,6 +95,50 @@ def agent_with_memory_tool():
         return a
 
 
+def test_system_prompt_includes_mempalace_guidance_when_mcp_tools_available():
+    """Any Hermes-controlled agent with MemPalace tools should actively consider shared memory."""
+    with (
+        patch(
+            "run_agent.get_tool_definitions",
+            return_value=_make_tool_defs("web_search", "mcp_mempalace_recover", "mcp_mempalace_save"),
+        ),
+        patch("run_agent.check_toolset_requirements", return_value={}),
+        patch("run_agent.OpenAI"),
+    ):
+        a = AIAgent(
+            api_key="test-k...7890",
+            base_url="https://openrouter.ai/api/v1",
+            quiet_mode=True,
+            skip_context_files=True,
+            skip_memory=True,
+        )
+    prompt = a._build_system_prompt()
+    assert "actively consider MemPalace" in prompt
+    assert "mcp_mempalace_recover" in prompt
+    assert "Save at most one concise" in prompt
+    assert "Do NOT save secrets" in prompt
+
+
+def test_system_prompt_includes_mempalace_guidance_when_server_is_configured():
+    """Global MemPalace config should guide restricted/new agents before MCP tools list."""
+    with (
+        patch("run_agent.get_tool_definitions", return_value=_make_tool_defs("web_search")),
+        patch("run_agent.check_toolset_requirements", return_value={}),
+        patch("run_agent.read_raw_config", return_value={"mcp_servers": {"mempalace": {"command": "/Users/a1234/.hermes/bin/mempalace-mcp", "args": []}}}),
+        patch("run_agent.OpenAI"),
+    ):
+        a = AIAgent(
+            api_key="test-k...7890",
+            base_url="https://openrouter.ai/api/v1",
+            quiet_mode=True,
+            skip_context_files=True,
+            skip_memory=True,
+        )
+        prompt = a._build_system_prompt()
+    assert "actively consider MemPalace" in prompt
+    assert "Do not broadly scrape memories" in prompt
+
+
 def test_aiagent_reuses_existing_errors_log_handler():
     """Repeated AIAgent init should not accumulate duplicate errors.log handlers."""
     root_logger = logging.getLogger()

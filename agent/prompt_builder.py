@@ -173,6 +173,21 @@ SESSION_SEARCH_GUIDANCE = (
     "asking them to repeat themselves."
 )
 
+MEMPALACE_ACTIVE_GUIDANCE = (
+    "MemPalace is the shared cross-agent memory layer. For non-trivial work, "
+    "actively consider MemPalace before and after acting, not only when the user "
+    "spells it out. Use available MemPalace MCP tools with tight scope: call "
+    "mcp_mempalace_recover when the user provides a short memory ID, and use "
+    "available MemPalace search/wake tools only for explicit project/task-scoped "
+    "recall. Do not broadly scrape memories or recover private context unrelated "
+    "to the current task. Save at most one concise, redacted MemPalace memory "
+    "after meaningful work when it would help future Hermes-controlled agents; "
+    "include status/outcome/files/decisions/blockers/next steps, and Do NOT save "
+    "secrets, API keys, wallet seeds/private keys, endpoint key segments, raw logs, "
+    "raw transcripts, or large recovered dumps. When spawning, scheduling, or "
+    "prompting other agents, pass the same scoped MemPalace participation contract."
+)
+
 SKILLS_GUIDANCE = (
     "After completing a complex task (5+ tool calls), fixing a tricky error, "
     "or discovering a non-trivial workflow, save the approach as a "
