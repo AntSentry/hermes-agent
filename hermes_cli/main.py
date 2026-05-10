@@ -5264,6 +5264,13 @@ def cmd_cron(args):
     cron_command(args)
 
 
+def cmd_archon(args):
+    """Archon workflow automation."""
+    from hermes_cli.archon import archon_command
+
+    sys.exit(archon_command(args))
+
+
 def cmd_webhook(args):
     """Webhook subscription management."""
     from hermes_cli.webhook import webhook_command
@@ -9044,7 +9051,7 @@ def _build_provider_choices() -> list[str]:
 # to parse.
 _BUILTIN_SUBCOMMANDS = frozenset(
     {
-        "acp", "auth", "backup", "checkpoints", "claw", "completion",
+        "acp", "archon", "auth", "backup", "checkpoints", "claw", "completion",
         "computer-use",
         "config", "cron", "curator", "dashboard", "debug", "doctor",
         "dump", "fallback", "gateway", "hooks", "import", "insights",
@@ -9796,6 +9803,71 @@ def main():
     _add_accept_hooks_flag(cron_tick)
     _add_accept_hooks_flag(cron_parser)
     cron_parser.set_defaults(func=cmd_cron)
+
+    archon_parser = subparsers.add_parser(
+        "archon",
+        help="Archon workflow automation",
+        description="Inspect and run Archon deterministic AI coding workflows through Hermes",
+    )
+    archon_subparsers = archon_parser.add_subparsers(dest="archon_command")
+    archon_status = archon_subparsers.add_parser("status", help="Show Archon installation status")
+    archon_status.set_defaults(func=cmd_archon)
+    archon_install = archon_subparsers.add_parser("install-plan", help="Print a safe Archon install plan")
+    archon_install.set_defaults(func=cmd_archon)
+    archon_doctor = archon_subparsers.add_parser("doctor", help="Run Archon compatibility probes")
+    archon_doctor.add_argument("--cwd", help="Repository path for workflow-list probe")
+    archon_doctor.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_doctor.add_argument("--json", action="store_true", help="Print raw JSON")
+    archon_doctor.set_defaults(func=cmd_archon)
+    archon_workflows = archon_subparsers.add_parser("workflows", help="List Archon workflows")
+    archon_workflows.add_argument("--cwd", help="Repository path")
+    archon_workflows.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_workflows.add_argument("--plain", action="store_true", help="Do not request JSON from Archon")
+    archon_workflows.set_defaults(func=cmd_archon)
+    archon_run = archon_subparsers.add_parser("run", help="Run an Archon workflow")
+    archon_run.add_argument("workflow", help="Archon workflow name")
+    archon_run.add_argument("prompt", help="Workflow task prompt")
+    archon_run.add_argument("--cwd", required=True, help="Target repository path")
+    archon_run.add_argument("--branch", help="Optional branch name")
+    archon_run.add_argument("--no-worktree", action="store_true", help="Run without Archon's isolated worktree")
+    archon_run.add_argument("--timeout", type=int, default=1800, help="Command timeout in seconds")
+    archon_run.add_argument("--json", action="store_true", help="Print raw JSON")
+    archon_run.set_defaults(func=cmd_archon)
+    archon_wf_status = archon_subparsers.add_parser("workflow-status", help="Show Archon workflow run status")
+    archon_wf_status.add_argument("--cwd", help="Repository path")
+    archon_wf_status.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_wf_status.add_argument("--plain", action="store_true", help="Do not request JSON from Archon")
+    archon_wf_status.set_defaults(func=cmd_archon)
+    archon_resume = archon_subparsers.add_parser("resume", help="Resume an Archon workflow run")
+    archon_resume.add_argument("run_id", help="Workflow run id")
+    archon_resume.add_argument("--cwd", help="Repository path")
+    archon_resume.add_argument("--timeout", type=int, default=1800, help="Command timeout in seconds")
+    archon_resume.add_argument("--json", action="store_true", help="Print raw JSON")
+    archon_resume.set_defaults(func=cmd_archon)
+    archon_abandon = archon_subparsers.add_parser("abandon", help="Abandon an Archon workflow run")
+    archon_abandon.add_argument("run_id", help="Workflow run id")
+    archon_abandon.add_argument("--cwd", help="Repository path")
+    archon_abandon.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_abandon.add_argument("--json", action="store_true", help="Print raw JSON")
+    archon_abandon.set_defaults(func=cmd_archon)
+    archon_cleanup = archon_subparsers.add_parser("cleanup", help="Clean up old Archon workflow runs")
+    archon_cleanup.add_argument("days", nargs="?", type=int, help="Retention days")
+    archon_cleanup.add_argument("--cwd", help="Repository path")
+    archon_cleanup.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_cleanup.add_argument("--json", action="store_true", help="Print raw JSON")
+    archon_cleanup.set_defaults(func=cmd_archon)
+    archon_validate = archon_subparsers.add_parser("validate", help="Validate Archon workflows or commands")
+    archon_validate.add_argument("target", nargs="?", default="workflows", choices=["workflows", "commands"])
+    archon_validate.add_argument("--cwd", help="Repository path")
+    archon_validate.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_validate.add_argument("--plain", action="store_true", help="Do not request JSON from Archon")
+    archon_validate.set_defaults(func=cmd_archon)
+    archon_skill_install = archon_subparsers.add_parser("skill-install", help="Install Archon skills into a repository")
+    archon_skill_install.add_argument("--cwd", required=True, help="Target repository path")
+    archon_skill_install.add_argument("--timeout", type=int, default=600, help="Command timeout in seconds")
+    archon_skill_install.add_argument("--json", action="store_true", help="Print raw JSON")
+    archon_skill_install.set_defaults(func=cmd_archon)
+    archon_parser.set_defaults(func=cmd_archon)
 
     # =========================================================================
     # webhook command

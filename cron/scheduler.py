@@ -1037,6 +1037,12 @@ def run_job(job: dict) -> tuple[bool, str, str, Optional[str]]:
     #   - wakeAgent=false gate    → treated like empty stdout (silent), since
     #                               the whole point of no_agent is that there
     #                               is no agent to wake
+    #
+    # PAI note:
+    #   no_agent jobs are deterministic script exemptions. They do not run a
+    #   model and therefore cannot perform PAI reasoning themselves. Their
+    #   stdout/artifacts are consumed by surrounding PAI-governed agents,
+    #   dashboards, or supervisors for Observe/Verify/Learn coverage.
     if job.get("no_agent"):
         script_path = job.get("script")
         if not script_path:
@@ -1081,6 +1087,7 @@ def run_job(job: dict) -> tuple[bool, str, str, Optional[str]]:
                 f"**Job ID:** {job_id}\n"
                 f"**Run Time:** {now_iso}\n"
                 f"**Mode:** no_agent (script)\n"
+                f"**PAI Coverage:** deterministic script exemption; surrounding PAI agents consume this artifact\n"
                 f"**Status:** script failed\n\n"
                 f"{output}\n"
             )
@@ -1097,6 +1104,7 @@ def run_job(job: dict) -> tuple[bool, str, str, Optional[str]]:
                 f"**Job ID:** {job_id}\n"
                 f"**Run Time:** {now_iso}\n"
                 f"**Mode:** no_agent (script)\n"
+                f"**PAI Coverage:** deterministic script exemption; surrounding PAI agents consume this artifact\n"
                 f"**Status:** silent (wakeAgent=false)\n"
             )
             return True, silent_doc, SILENT_MARKER, None
@@ -1108,6 +1116,7 @@ def run_job(job: dict) -> tuple[bool, str, str, Optional[str]]:
                 f"**Job ID:** {job_id}\n"
                 f"**Run Time:** {now_iso}\n"
                 f"**Mode:** no_agent (script)\n"
+                f"**PAI Coverage:** deterministic script exemption; surrounding PAI agents consume this artifact\n"
                 f"**Status:** silent (empty output)\n"
             )
             return True, silent_doc, SILENT_MARKER, None
@@ -1117,6 +1126,7 @@ def run_job(job: dict) -> tuple[bool, str, str, Optional[str]]:
             f"**Job ID:** {job_id}\n"
             f"**Run Time:** {now_iso}\n"
             f"**Mode:** no_agent (script)\n\n"
+            f"**PAI Coverage:** deterministic script exemption; surrounding PAI agents consume this artifact\n\n"
             f"---\n\n"
             f"{output}\n"
         )
