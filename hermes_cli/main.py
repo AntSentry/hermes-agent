@@ -5215,6 +5215,20 @@ def cmd_cron(args):
     cron_command(args)
 
 
+def cmd_ship(args):
+    """Generate a Joseph action packet for a built product directory."""
+    script = Path("/Users/a1234/.hermes/scripts/hermes_ship.py")
+    cmd = [sys.executable, str(script), str(args.product_dir)]
+    if args.out:
+        cmd.extend(["--out", str(args.out)])
+    if args.price is not None:
+        cmd.extend(["--price", str(args.price)])
+    if args.env:
+        cmd.extend(["--env", str(args.env)])
+    proc = subprocess.run(cmd)
+    raise SystemExit(proc.returncode)
+
+
 def cmd_webhook(args):
     """Webhook subscription management."""
     from hermes_cli.webhook import webhook_command
@@ -9180,7 +9194,7 @@ _BUILTIN_SUBCOMMANDS = frozenset(
         "config", "cron", "curator", "dashboard", "debug", "doctor",
         "dump", "fallback", "gateway", "hooks", "import", "insights",
         "kanban", "login", "logout", "logs", "mcp", "memory", "model",
-        "pairing", "plugins", "profile", "sessions", "setup", "skills",
+        "pairing", "plugins", "profile", "sessions", "setup", "ship", "skills",
         "slack", "status", "tools", "uninstall", "update", "version",
         "webhook", "whatsapp", "chat",
         # Help-ish invocations — plugin commands not being listed in
@@ -9784,6 +9798,20 @@ def main():
         "--deep", action="store_true", help="Run deep checks (may take longer)"
     )
     status_parser.set_defaults(func=cmd_status)
+
+    # =========================================================================
+    # ship command
+    # =========================================================================
+    ship_parser = subparsers.add_parser(
+        "ship",
+        help="Generate a Joseph action packet for a product directory",
+        description="Generate joseph-action.md with channel paste fields, click sequence, and CLI helpers",
+    )
+    ship_parser.add_argument("product_dir", type=Path, help="Built product artifact directory")
+    ship_parser.add_argument("--out", type=Path, default=None, help="Output markdown path")
+    ship_parser.add_argument("--price", type=int, default=249, help="Line-item price in USD")
+    ship_parser.add_argument("--env", type=Path, default=Path("/Users/a1234/.hermes/.env"), help="Env file with Stripe payment links")
+    ship_parser.set_defaults(func=cmd_ship)
 
     # =========================================================================
     # cron command
